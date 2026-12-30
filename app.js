@@ -24,7 +24,7 @@ async function copyPageUrl(){
 }
 async function shareGift(){
  const hosted=/^https?:$/.test(location.protocol);
- if(hosted){const data={title:"2027 如你所愿",text:"送给你的新年祝福，点击领取六份惊喜！",url:location.href};if(navigator.share){try{await navigator.share(data);return}catch(e){if(e.name==="AbortError")return}}showSharePanel(true);await copyPageUrl();return}
+ if(hosted){const data={title:"2027 羊羊得意",text:"送给你的新年祝福，点击领取六份惊喜！",url:location.href};if(navigator.share){try{await navigator.share(data);return}catch(e){if(e.name==="AbortError")return}}showSharePanel(true);await copyPageUrl();return}
  showSharePanel(false);
 }
 function layout(){
@@ -64,13 +64,37 @@ buttons.forEach((button,i)=>{button.querySelector("img").src="assets/sheep-"+i+"
 ["prev","next"].forEach(name=>{$(name+"Art").src="assets/"+name+".png";$(name+"Art").hidden=false;$(name+"Label").hidden=true});
 ready=true;$("loading").hidden=true;$("screen").setAttribute("aria-busy","false");layout();
 if(!reduced)setTimeout(()=>buttons[0].classList.add("nudge"),650);
-// iOS and other mobile browsers require a user gesture before sound can play.
+// A single audio element plays throughout the card. Only the first user gesture
+// can start it automatically; every later carousel interaction is silent.
 const music=$("bgMusic"),musicToggle=$("musicToggle");
-let userMuted=false,playPending=false;
+let autoStartUsed=false,playPending=false,playRequest=0;
+let musicChannel=null;
 function syncMusic(){const playing=!music.paused;musicToggle.dataset.playing=String(playing);musicToggle.setAttribute("aria-pressed",String(playing));musicToggle.setAttribute("aria-label",playing?"关闭音乐":"播放音乐");musicToggle.title=playing?"关闭音乐":"播放音乐"}
-function playMusic(){if(playPending||!music.paused||userMuted)return;playPending=true;try{Promise.resolve(music.play()).catch(()=>{}).finally(()=>{playPending=false;syncMusic()})}catch(e){playPending=false;syncMusic()}}
-music.volume=.65;music.addEventListener("play",syncMusic);music.addEventListener("pause",syncMusic);music.addEventListener("error",syncMusic);
-musicToggle.addEventListener("click",()=>{if(!music.paused||playPending){userMuted=true;music.pause()}else{userMuted=false;playMusic()}});
-document.addEventListener("click",event=>{if(!event.target.closest("#musicToggle"))playMusic()},true);
-document.addEventListener("keydown",event=>{if(event.key==="Enter"||event.key===" "){if(!event.target.closest?.("#musicToggle"))playMusic()}},true);
+function stopAutomaticStart(){
+ autoStartUsed=true;
+ document.removeEventListener("click",firstGesture,true);
+ document.removeEventListener("keydown",firstKeyGesture,true);
+}
+function pauseMusic(){playRequest++;playPending=false;music.pause();syncMusic()}
+function playMusic(){
+ if(playPending||!music.paused)return;
+ const request=++playRequest;playPending=true;
+ try{Promise.resolve(music.play()).catch(()=>{}).finally(()=>{if(request!==playRequest)return;playPending=false;syncMusic()})}
+ catch(e){if(request===playRequest){playPending=false;syncMusic()}}
+}
+function firstGesture(event){
+ if(autoStartUsed||event.target.closest?.("#musicToggle"))return;
+ stopAutomaticStart();playMusic();
+}
+function firstKeyGesture(event){if(event.key==="Enter"||event.key===" ")firstGesture(event)}
+music.volume=.65;
+music.addEventListener("play",()=>{syncMusic();try{musicChannel?.postMessage("playing")}catch(e){}});
+music.addEventListener("pause",syncMusic);music.addEventListener("error",syncMusic);
+musicToggle.addEventListener("click",()=>{stopAutomaticStart();if(!music.paused||playPending)pauseMusic();else playMusic()});
+document.addEventListener("click",firstGesture,true);
+document.addEventListener("keydown",firstKeyGesture,true);
+// A background copy must not continue playing when the user opens another card.
+try{if(typeof BroadcastChannel!=="undefined"){musicChannel=new BroadcastChannel("curiousbloom-2027-card-music");musicChannel.onmessage=event=>{if(event.data==="playing"&&(!music.paused||playPending)){stopAutomaticStart();pauseMusic()}}}}catch(e){}
+document.addEventListener("visibilitychange",()=>{if(document.hidden&&(!music.paused||playPending))pauseMusic()});
+if(typeof window!=="undefined")window.addEventListener("pagehide",()=>{if(!music.paused||playPending)pauseMusic()});
 syncMusic();
